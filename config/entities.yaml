@@ -10,12 +10,13 @@ grid:
   price_hp: input_number.energy_price_hp
 
 solar:
-  lifetime: sensor.solar_total_lifetime_production
+  # lifetime HA unavailable (onduleur offline) — yearly total_increasing OK pour deltas
+  lifetime: sensor.solar_production_yearly
 
 devices:
   - id: multimedia_salon
     name: Multimedia Salon
-    energy: sensor.energy_multimedia_salon_energy
+    energy: sensor.energie_multimedia_salon_energy
   - id: lave_linge
     name: Machine à laver
     energy: sensor.energie_machine_a_laver_energy
@@ -24,10 +25,10 @@ devices:
     energy: sensor.tesla_charging_energy_home
   - id: congel_frigo
     name: Congélateur
-    energy: sensor.energy_congel_frigo_energy
+    energy: sensor.energie_congel_frigo_energy
   - id: info_bureau
     name: Informatique Bureau
-    energy: sensor.energy_informatique_bureau_energy
+    energy: sensor.energie_informatique_bureau_energy
   - id: chauffe_eau
     name: Chauffe Eau
     energy: sensor.chauffeeau_energy
@@ -40,7 +41,7 @@ devices:
     energy: sensor.salon_energy_consumption
 
 context:
-  pac_sejour: climate.pac_sejour
+  pac_sejour: climate.salon
   tesla_charger_power: sensor.tesla_charger_power_w
   outdoor_temp: sensor.temperatures_exterieures
   weather: weather.cormeilles_en_parisis
