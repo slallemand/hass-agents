@@ -78,6 +78,9 @@ hass-agents analyze-once --period monthly -o reports/monthly.json
 hass-agents serve
 ```
 
+Au démarrage de `serve`, le log doit montrer `MQTT connected … subscribed to house/agents/consumption/request`.  
+Quand HA (ou `mqtt.publish`) demande une analyse : `Received analysis request period=weekly`.
+
 Au démarrage de `serve`, les sensors MQTT discovery sont publiés (retain) sous le device **Hass Agents** :
 `sensor.house_ai_conso_{daily,weekly,monthly}_{headline,severity}`.  
 Rien à copier dans HA pour les voir (intégration MQTT + discovery activée, défaut).

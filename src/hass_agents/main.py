@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 import time
@@ -41,23 +40,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         settings.mqtt_password,
         settings.mqtt_topic_prefix,
     )
-    bus.connect()
 
-    if settings.mqtt_discovery:
-        from hass_agents.mqtt.discovery import publish_discovery
-
-        publish_discovery(bus, discovery_prefix=settings.mqtt_discovery_prefix)
-
-    topic = bus.request_topic()
-    logger.info("Listening for requests on %s", topic)
-
-    import paho.mqtt.client as mqtt
-
-    def on_message(_client: mqtt.Client, _userdata: object, msg: mqtt.MQTTMessage) -> None:
-        try:
-            payload = json.loads(msg.payload.decode("utf-8") or "{}")
-        except json.JSONDecodeError:
-            payload = {}
+    def on_request(_topic: str, payload: dict) -> None:
         period = payload.get("period", "daily")
         logger.info("Received analysis request period=%s", period)
         try:
@@ -65,9 +49,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
         except Exception:
             logger.exception("Analysis failed")
 
-    assert bus._client is not None
-    bus._client.subscribe(topic, qos=1)
-    bus._client.on_message = on_message
+    bus.listen_requests(on_request)
+
+    if settings.mqtt_discovery:
+        from hass_agents.mqtt.discovery import publish_discovery
+
+        publish_discovery(bus, discovery_prefix=settings.mqtt_discovery_prefix)
 
     try:
         while True:
