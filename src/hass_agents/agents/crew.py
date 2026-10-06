@@ -83,7 +83,8 @@ def run_llm_crew(ctx: HouseConsumptionContext, settings: Settings) -> Consumptio
     task_data = Task(
         description=(
             f"Période={ctx.period.value}. Voici le contexte JSON:\n{context_json}\n\n"
-            "Résume en bullet points: totaux kWh/€, top devices, météo, présence, eau (L). "
+            "Résume en bullet points: totaux kWh/€, top devices, météo, présence, eau (L), "
+            "et comparaison vs période précédente (comparison: veille ou semaine_precedente). "
             "N'invente aucun chiffre."
         ),
         expected_output="Résumé factuel en français (bullet points).",
@@ -94,6 +95,7 @@ def run_llm_crew(ctx: HouseConsumptionContext, settings: Settings) -> Consumptio
             "À partir du résumé et du contexte, priorise les anomalies candidates. "
             "Pour chaque anomalie importante: hypothèse plausible liée à météo/présence/eau. "
             "Pour le chauffe-eau: compare toujours avec water.volume_l / water.delta_pct. "
+            "Utilise comparison (vs veille/semaine précédente) pour contextualiser les hausses/baisses. "
             "Si aucune anomalie, dis-le clairement."
         ),
         expected_output="Liste priorisée d'anomalies avec hypothèses.",
@@ -112,7 +114,10 @@ def run_llm_crew(ctx: HouseConsumptionContext, settings: Settings) -> Consumptio
             "- llm_used=true\n"
             "- narrative_md en français markdown court\n"
             "- suggested_checks = actions humaines (pas de commandes HA)\n"
-            "- Réutilise findings/totals/top_devices du contexte (chiffres exacts)\n"
+            "- Réutilise findings/totals/top_devices/comparison du contexte (chiffres exacts)\n"
+            "- Si comparison est présent: mentionne vs veille/semaine précédente dans "
+            "summary et narrative_md (kWh/€ et principaux devices)\n"
+            "- Copie comparison tel quel depuis le contexte (ne le recalcule pas)\n"
             "- headline + summary en français"
         ),
         expected_output="JSON ConsumptionReport valide",

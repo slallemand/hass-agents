@@ -67,6 +67,38 @@ def period_window(period: ReportPeriod, now: datetime | None = None) -> tuple[da
     return start, end
 
 
+def previous_period_window(
+    period: ReportPeriod,
+    period_start: datetime,
+    period_end: datetime,
+) -> tuple[datetime, datetime] | None:
+    """Window immediately before [period_start, period_end) for daily/weekly compare."""
+    duration = period_end - period_start
+    if period == ReportPeriod.DAILY:
+        return period_start - timedelta(days=1), period_start
+    if period == ReportPeriod.WEEKLY:
+        return period_start - timedelta(days=7), period_start
+    # monthly: no period-over-period comparison
+    _ = duration
+    return None
+
+
+def metric_delta(current: float | None, previous: float | None) -> "MetricDelta":
+    from hass_agents.schemas import MetricDelta
+
+    if current is None and previous is None:
+        return MetricDelta()
+    delta = None
+    if current is not None and previous is not None:
+        delta = current - previous
+    return MetricDelta(
+        current=current,
+        previous=previous,
+        delta=delta,
+        delta_pct=_delta_pct(current, previous),
+    )
+
+
 def extract_daily_changes(stats_rows: list[dict[str, Any]]) -> list[SeriesPoint]:
     points: list[SeriesPoint] = []
     for row in stats_rows:
@@ -445,8 +477,58 @@ def build_heuristic_report(ctx: HouseConsumptionContext) -> "ConsumptionReport":
         f" vide≈{(ctx.presence.empty_house_ratio or 0) * 100:.0f}%",
         f"- Eau: {water_line} (pilote souvent la conso chauffe-eau)",
         "",
-        "## Écarts",
     ]
+
+    cmp = ctx.comparison
+    if cmp is not None:
+        label_fr = "veille" if cmp.label == "veille" else "semaine précédente"
+        narrative.append(f"## vs {label_fr}")
+        e = cmp.energy_kwh
+        c = cmp.cost_eur
+        if e.current is not None and e.previous is not None:
+            pct = f" ({e.delta_pct:+.0f}%)" if e.delta_pct is not None else ""
+            narrative.append(
+                f"- Énergie: {e.current:.1f} kWh vs {e.previous:.1f} kWh"
+                f" ({e.delta:+.1f} kWh{pct})"
+            )
+        if c.current is not None and c.previous is not None:
+            pct = f" ({c.delta_pct:+.0f}%)" if c.delta_pct is not None else ""
+            narrative.append(
+                f"- Coût: {c.current:.2f} € vs {c.previous:.2f} €"
+                f" ({c.delta:+.2f} €{pct})"
+            )
+        if cmp.water_l.current is not None and cmp.water_l.previous is not None:
+            w = cmp.water_l
+            pct = f" ({w.delta_pct:+.0f}%)" if w.delta_pct is not None else ""
+            narrative.append(
+                f"- Eau: {w.current:.0f} L vs {w.previous:.0f} L"
+                f" ({w.delta:+.0f} L{pct})"
+            )
+        movers = [
+            d
+            for d in cmp.devices
+            if d.kwh is not None and d.previous_kwh is not None
+        ][:5]
+        if movers:
+            narrative.append("- Devices (plus gros écarts):")
+            for d in movers:
+                pct = (
+                    f", {d.vs_previous_delta_pct:+.0f}%"
+                    if d.vs_previous_delta_pct is not None
+                    else ""
+                )
+                narrative.append(
+                    f"  - {d.name}: {d.kwh:.2f} kWh vs {d.previous_kwh:.2f} kWh{pct}"
+                )
+        narrative.append("")
+
+        if e.delta_pct is not None and not findings:
+            summary = (
+                f"Conso {e.delta_pct:+.0f}% vs {label_fr}"
+                f" ({e.current:.1f} vs {e.previous:.1f} kWh)."
+            )
+
+    narrative.append("## Écarts")
     if findings:
         for f in findings:
             narrative.append(f"- **{f.severity.value}** — {f.hypothesis}")
@@ -474,6 +556,7 @@ def build_heuristic_report(ctx: HouseConsumptionContext) -> "ConsumptionReport":
         weather=ctx.weather,
         presence=ctx.presence,
         water=ctx.water,
+        comparison=ctx.comparison,
     )
 
 

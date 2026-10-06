@@ -15,8 +15,11 @@ from hass_agents.analytics.baselines import (
     enrich_anomaly_with_context,
     extract_daily_changes,
     extract_mean_series,
+    metric_delta,
     period_window,
     presence_from_history,
+    previous_period_window,
+    sum_points_in_window,
     weather_from_temp_series,
 )
 from hass_agents.config import Settings
@@ -26,6 +29,7 @@ from hass_agents.schemas import (
     DeviceTotal,
     EntitiesConfig,
     HouseConsumptionContext,
+    PeriodComparison,
     ReportPeriod,
     ReportTotals,
     WaterContext,
@@ -256,6 +260,56 @@ def build_context(
         elif solar and b.entity_id == solar:
             totals.solar_kwh = b.observed
 
+    # Period N vs N-1 (daily=veille, weekly=semaine précédente)
+    comparison: PeriodComparison | None = None
+    prev_window = previous_period_window(period, period_start, period_end)
+    if prev_window is not None:
+        prev_start, prev_end = prev_window
+        label = "veille" if period == ReportPeriod.DAILY else "semaine_precedente"
+
+        def _sum_entity(entity_id: str | None) -> float | None:
+            if not entity_id:
+                return None
+            points = extract_daily_changes(stats.get(entity_id, []))
+            return sum_points_in_window(points, prev_start, prev_end)
+
+        prev_energy = _sum_entity(energy_daily)
+        prev_cost = _sum_entity(cost_daily)
+        prev_solar = _sum_entity(solar) if solar else None
+        prev_water = _sum_entity(water_stat_id) if water_stat_id else None
+
+        compare_devices: list[DeviceTotal] = []
+        for device, current in zip(entities.devices, device_totals, strict=False):
+            prev_kwh = _sum_entity(device.energy)
+            md = metric_delta(current.kwh, prev_kwh)
+            current.previous_kwh = prev_kwh
+            current.vs_previous_delta_pct = md.delta_pct
+            compare_devices.append(
+                DeviceTotal(
+                    id=device.id,
+                    name=device.name,
+                    kwh=current.kwh,
+                    delta_pct=current.delta_pct,
+                    previous_kwh=prev_kwh,
+                    vs_previous_delta_pct=md.delta_pct,
+                )
+            )
+        compare_devices.sort(
+            key=lambda d: abs((d.kwh or 0) - (d.previous_kwh or 0)),
+            reverse=True,
+        )
+
+        comparison = PeriodComparison(
+            label=label,
+            previous_start=prev_start,
+            previous_end=prev_end,
+            energy_kwh=metric_delta(totals.energy_kwh, prev_energy),
+            cost_eur=metric_delta(totals.cost_eur, prev_cost),
+            solar_kwh=metric_delta(totals.solar_kwh, prev_solar),
+            water_l=metric_delta(water.volume_l, prev_water),
+            devices=compare_devices,
+        )
+
     notes: list[str] = []
     if not energy_daily:
         notes.append("Aucune entité energy_daily configurée")
@@ -270,6 +324,8 @@ def build_context(
             "Rappel: la conso électrique du chauffe-eau est fortement liée "
             "au volume d'eau consommé dans la maison."
         )
+    if comparison is not None:
+        notes.append(f"Comparaison vs {comparison.label} incluse dans le contexte.")
 
     return HouseConsumptionContext(
         period=period,
@@ -283,5 +339,6 @@ def build_context(
         water=water,
         device_totals=device_totals,
         totals=totals,
+        comparison=comparison,
         notes=notes,
     )

@@ -43,6 +43,9 @@ def run_analysis(
         report = run_llm_crew(ctx, settings)
         if report is None:
             logger.warning("Falling back to heuristic report")
+        elif report.comparison is None and ctx.comparison is not None:
+            # Keep deterministic period-over-period numbers even if LLM omits them
+            report.comparison = ctx.comparison
     if report is None:
         report = build_heuristic_report(ctx)
 

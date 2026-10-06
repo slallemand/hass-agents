@@ -6,12 +6,17 @@ from hass_agents.analytics.baselines import (
     build_baseline,
     build_heuristic_report,
     classify_anomaly,
+    metric_delta,
     period_window,
+    previous_period_window,
     weather_from_temp_series,
 )
 from hass_agents.schemas import (
     AnomalyFinding,
+    DeviceTotal,
     HouseConsumptionContext,
+    MetricDelta,
+    PeriodComparison,
     ReportPeriod,
     ReportTotals,
     SeriesPoint,
@@ -130,3 +135,66 @@ def test_water_heater_enriched_with_water_volume():
     assert enriched.evidence.get("water_volume_l") == 250.0
     assert "eau=250" in enriched.evidence.get("context", "")
     assert "eau" in enriched.hypothesis.lower()
+
+
+def test_previous_period_window_daily_and_weekly():
+    now = datetime(2026, 9, 19, 18, 0, tzinfo=timezone.utc)
+    start, end = period_window(ReportPeriod.DAILY, now)
+    prev = previous_period_window(ReportPeriod.DAILY, start, end)
+    assert prev is not None
+    assert prev == (start - timedelta(days=1), start)
+
+    start_w, end_w = period_window(ReportPeriod.WEEKLY, now)
+    prev_w = previous_period_window(ReportPeriod.WEEKLY, start_w, end_w)
+    assert prev_w is not None
+    assert prev_w == (start_w - timedelta(days=7), start_w)
+
+    start_m, end_m = period_window(ReportPeriod.MONTHLY, now)
+    assert previous_period_window(ReportPeriod.MONTHLY, start_m, end_m) is None
+
+
+def test_metric_delta_handles_none_and_zero():
+    d = metric_delta(12.0, 10.0)
+    assert d.delta == 2.0
+    assert d.delta_pct == 20.0
+
+    assert metric_delta(None, 5.0).delta is None
+    assert metric_delta(5.0, None).delta is None
+    # previous=0 → delta_pct undefined (avoid div by zero)
+    z = metric_delta(5.0, 0.0)
+    assert z.delta == 5.0
+    assert z.delta_pct is None
+
+
+def test_heuristic_report_includes_comparison_section():
+    now = datetime(2026, 9, 19, tzinfo=timezone.utc)
+    cmp = PeriodComparison(
+        label="veille",
+        previous_start=now - timedelta(days=2),
+        previous_end=now - timedelta(days=1),
+        energy_kwh=MetricDelta(current=15.0, previous=12.0, delta=3.0, delta_pct=25.0),
+        cost_eur=MetricDelta(current=2.5, previous=2.0, delta=0.5, delta_pct=25.0),
+        devices=[
+            DeviceTotal(
+                id="info_bureau",
+                name="Informatique Bureau",
+                kwh=2.0,
+                previous_kwh=1.5,
+                vs_previous_delta_pct=33.3,
+            )
+        ],
+    )
+    ctx = HouseConsumptionContext(
+        period=ReportPeriod.DAILY,
+        period_start=now - timedelta(days=1),
+        period_end=now,
+        generated_at=now,
+        totals=ReportTotals(energy_kwh=15.0, cost_eur=2.5),
+        comparison=cmp,
+    )
+    report = build_heuristic_report(ctx)
+    assert report.comparison is not None
+    assert report.comparison.label == "veille"
+    assert "vs veille" in report.narrative_md
+    assert "15.0 kWh vs 12.0 kWh" in report.narrative_md
+    assert "Informatique Bureau" in report.narrative_md

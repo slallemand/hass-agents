@@ -107,7 +107,9 @@ class DeviceTotal(BaseModel):
     id: str
     name: str
     kwh: float | None = None
-    delta_pct: float | None = None
+    delta_pct: float | None = None  # vs statistical baseline
+    previous_kwh: float | None = None
+    vs_previous_delta_pct: float | None = None  # vs previous period
 
 
 class ReportTotals(BaseModel):
@@ -116,6 +118,26 @@ class ReportTotals(BaseModel):
     energy_hp_kwh: float | None = None
     cost_eur: float | None = None
     solar_kwh: float | None = None
+
+
+class MetricDelta(BaseModel):
+    current: float | None = None
+    previous: float | None = None
+    delta: float | None = None  # current - previous
+    delta_pct: float | None = None  # vs previous
+
+
+class PeriodComparison(BaseModel):
+    """Period N vs N-1 (daily=veille, weekly=semaine précédente)."""
+
+    label: str  # "veille" | "semaine_precedente"
+    previous_start: datetime
+    previous_end: datetime
+    energy_kwh: MetricDelta = Field(default_factory=MetricDelta)
+    cost_eur: MetricDelta = Field(default_factory=MetricDelta)
+    solar_kwh: MetricDelta = Field(default_factory=MetricDelta)
+    water_l: MetricDelta = Field(default_factory=MetricDelta)
+    devices: list[DeviceTotal] = Field(default_factory=list)
 
 
 class HouseConsumptionContext(BaseModel):
@@ -130,6 +152,7 @@ class HouseConsumptionContext(BaseModel):
     water: WaterContext = Field(default_factory=WaterContext)
     device_totals: list[DeviceTotal] = Field(default_factory=list)
     totals: ReportTotals = Field(default_factory=ReportTotals)
+    comparison: PeriodComparison | None = None
     notes: list[str] = Field(default_factory=list)
 
 
@@ -151,3 +174,4 @@ class ConsumptionReport(BaseModel):
     weather: WeatherContext | None = None
     presence: PresenceContext | None = None
     water: WaterContext | None = None
+    comparison: PeriodComparison | None = None
