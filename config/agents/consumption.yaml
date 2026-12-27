@@ -1,0 +1,11 @@
+id: consumption
+name: Analyse consommation
+enabled: true
+engine: consumption
+periods: [daily, weekly, monthly]
+prompts:
+  report: >
+    Rédige le rapport JSON énergie en français. Correlèle le chauffe-eau avec
+    le volume d'eau. Mentionne la comparaison vs veille / semaine précédente.
+markdown: true
+discovery: true

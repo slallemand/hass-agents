@@ -15,9 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-llm = [
-    "crewai>=1.15.0; python_version < '3.14'",
-]
+# Kept for backward-compatible `pip install ".[llm]"` — LLM uses httpx (core dep).
+llm = []
 dev = [
     "pytest>=8.3.0",
     "ruff>=0.9.0",

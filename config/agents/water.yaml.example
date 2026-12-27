@@ -1,0 +1,21 @@
+# Example generic agent — copy to water.yaml and adjust entity_ids.
+id: water
+name: Analyse eau
+enabled: true
+engine: generic
+periods: [daily, weekly]
+entities:
+  - id: total
+    entity_id: sensor.water_total_eau
+    label: Volume eau
+    unit: L
+    role: primary
+context:
+  weather: false
+  presence: true
+prompts:
+  report: >
+    Rédige le rapport JSON sur la consommation d'eau. Explique les écarts
+    (douches, lessive, fuites possibles). Suggestions humaines uniquement.
+markdown: true
+discovery: true

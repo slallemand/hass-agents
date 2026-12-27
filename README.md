@@ -1,6 +1,6 @@
 # hass-agents
 
-Couche multi-agents pour **analyser la consommation** Home Assistant : baselines statistiques, détection d’écarts, rapports quotidien / hebdo / mensuel.
+Couche multi-agents pour **analyser et reporter** Home Assistant : baselines statistiques, détection d’écarts, rapports quotidien / hebdo / mensuel.
 
 Home Assistant reste la source de vérité. Les agents **ne commandent aucun appareil** — ils publient des rapports (MQTT / JSON).
 
@@ -13,20 +13,22 @@ HA (states + history + statistics)
  Context Builder (chiffres déterministes)
         │
         ▼
- CrewAI (optionnel, Infomaniak Gemma 4 31B)
-   Data → Anomaly → Report
+ LLM OpenAI-compatible (optionnel, Infomaniak / Ollama)
+   1 appel chat → JSON rapport
         │
         ▼
- Rapport JSON + MQTT
+ Rapport JSON + MQTT (+ Markdown opt)
 ```
 
 Sans clé LLM : rapport **heuristique** (mêmes chiffres, narratif template).
+
+Les agents de reporting sont définis en YAML sous `AGENTS_DIR` (défaut `config/agents`). Ajouter un fichier + redémarrer `serve` — pas de rebuild d’image.
 
 ## Prérequis
 
 - Home Assistant + token long-lived (lecture)
 - Broker MQTT **déjà utilisé par HA** (Zigbee2MQTT / add-on Mosquitto / etc.) — renseigner `MQTT_*` dans `.env`
-- Compte [Infomaniak AI Tools](https://www.infomaniak.com/fr/hebergement/ai-services/tarifs) (optionnel)
+- Compte [Infomaniak AI Tools](https://www.infomaniak.com/fr/hebergement/ai-services/tarifs) ou Ollama (optionnel)
 
 ## Installation
 
@@ -45,16 +47,15 @@ MQTT_PASSWORD=...
 MQTT_TOPIC_PREFIX=house
 MQTT_DISCOVERY=true            # sensors HA via discovery (défaut)
 MQTT_DISCOVERY_PREFIX=homeassistant
+AGENTS_DIR=config/agents
 ```
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-# Avec LLM CrewAI (Python 3.11–3.13, ex. image Docker) :
-pip install -e ".[llm]"
 ```
 
-Sur Python 3.14 local, CrewAI n’est pas encore dispo : le mode **heuristique** fonctionne quand même. L’image Docker (`hi/python:3.12`) installe `[llm]`.
+LLM via **httpx** (déjà en dépendance) — pas de CrewAI. Sans `OPENAI_API_KEY`, mode heuristique.
 
 Infomaniak :
 
@@ -64,40 +65,67 @@ OPENAI_API_BASE=https://api.infomaniak.com/2/ai/<product_id>/openai/v1
 LLM_MODEL=google/gemma-4-31B-it
 ```
 
-Mapping entités : [`config/entities.yaml`](config/entities.yaml) (déjà prérempli depuis ton Energy Dashboard).
+Ollama (exemple) :
+
+```env
+OPENAI_API_KEY=ollama
+OPENAI_API_BASE=http://localhost:11434/v1
+LLM_MODEL=llama3.2
+```
+
+Mapping énergie : [`config/entities.yaml`](config/entities.yaml).  
+Agents : [`config/agents/`](config/agents/) — voir `consumption.yaml` et `water.yaml.example`.
+
+## Agents YAML
+
+Exemple générique (`config/agents/water.yaml`) :
+
+```yaml
+id: water
+name: Analyse eau
+enabled: true
+engine: generic   # ou consumption
+periods: [daily, weekly]
+entities:
+  - id: total
+    entity_id: sensor.water_total_eau
+    label: Volume eau
+    unit: L
+    role: primary
+prompts:
+  report: "Rédige le rapport JSON..."
+markdown: true
+discovery: true
+```
+
+- `engine: consumption` — analytics énergie existantes (`entities.yaml`)
+- `engine: generic` — stats sur `entities[]` + même client LLM / heuristique
+
+Topics MQTT par défaut : `{prefix}/agents/{id}/request|report/{period}|summary/{period}`.
 
 ## Usage
 
 ```bash
 # Rapport heuristique / LLM selon .env
 hass-agents analyze-once --period daily
-hass-agents analyze-once --period weekly --mqtt
-hass-agents analyze-once --period monthly -o reports/monthly.json
+hass-agents analyze-once --agent consumption --period weekly --mqtt
+hass-agents analyze-once --agent water --period daily -o reports/water_daily.json
 
-# Écoute MQTT + publie la discovery HA (sensors)
+# Écoute MQTT multi-agents + discovery HA (sensors + diagnostics)
 hass-agents serve
 ```
 
-Au démarrage de `serve`, le log doit montrer `MQTT connected … subscribed to house/agents/consumption/request`.  
-Quand HA (ou `mqtt.publish`) demande une analyse : `Received analysis request period=weekly`.
+Au démarrage de `serve`, le log montre les subscriptions `…/agents/{id}/request`.  
+Quand HA demande une analyse : `Received analysis request agent=… period=…`.
 
-Au démarrage de `serve`, les sensors MQTT discovery sont publiés (retain) sous le device **Hass Agents** :
-`sensor.house_ai_conso_{daily,weekly,monthly}_{headline,severity}`.  
-Rien à copier dans HA pour les voir (intégration MQTT + discovery activée, défaut).
-
-Première analyse pour peupler les états :
-
-```bash
-hass-agents analyze-once --period daily --mqtt
-# ou publish MQTT sur house/agents/consumption/request
-```
+Sensors MQTT discovery sous le device **Hass Agents** :
+- rapports : `headline` / `severity` par agent et période
+- diagnostics d’exécution : `run_status`, `last_run`, `last_duration_s`, `last_error`
+- events : `{prefix}/agents/events` (`started` | `finished` | `failed`)
 
 Docker :
 
 ```bash
-# Image Red Hat Hardened (catalog https://images.redhat.com)
-# Pull: registry.access.redhat.com/hi/python:3.12
-# Le broker MQTT n’est PAS embarqué — utiliser celui de HA via .env
 docker compose up --build -d
 ```
 
@@ -109,35 +137,20 @@ Sur push `main` / tags `v*` (et `workflow_dispatch`), GitHub Actions build et po
 
 ```bash
 docker pull ghcr.io/<owner>/hass-agents:latest
-# ou :main / :v1.0.0 / :<sha>
 ```
-
-Dans `docker-compose.yml`, remplacer le `build:` local par :
-
-```yaml
-image: ghcr.io/<owner>/hass-agents:latest
-```
-
-Si le pull de la base Red Hat échoue en CI, ajouter les secrets repo `RH_REGISTRY_USERNAME` et `RH_REGISTRY_PASSWORD`.
 
 ### Export Markdown Obsidian (optionnel)
-
-Désactivé par défaut. Pour écrire chaque rapport en `.md` dans un vault :
 
 ```env
 MARKDOWN_DIR=/chemin/vers/vault
 MARKDOWN_SUBDIR=Consommation
 ```
 
-Fichiers produits : `Consommation/YYYY-MM-DD-{daily|weekly|monthly}.md` (frontmatter YAML + totaux / comparaison / narrative).
-
-En Docker, monter le vault et pointer `MARKDOWN_DIR` (exemple commenté dans `docker-compose.yml`).
-
 ## Package Home Assistant (optionnel)
 
-Les **sensors** ne nécessitent plus ce package — ils viennent de la MQTT discovery.
+Les **sensors** viennent de la MQTT discovery.
 
-Copier [`homeassistant/packages/consumption_ai.yaml`](homeassistant/packages/consumption_ai.yaml) dans `config/packages/` seulement si tu veux les automations : demande daily 21h, weekly dimanche, monthly le 1er ; notification si `warn`/`critical`.
+Copier [`homeassistant/packages/consumption_ai.yaml`](homeassistant/packages/consumption_ai.yaml) dans `config/packages/` pour les automations (daily / weekly / monthly + notification warn/critical).
 
 ## Tests
 
@@ -148,5 +161,4 @@ pytest -q
 ## Sécurité
 
 - Client HA : `GET` states/history + websocket statistics **uniquement**
-- Aucun `call_service` d’écriture dans le code agents
-- MQTT : topics `house/agents/consumption/*` (rapports / requêtes)
+- MQTT : publication de rapports / discovery — **aucune** commande d’appareil
