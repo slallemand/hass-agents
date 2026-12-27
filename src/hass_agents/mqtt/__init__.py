@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import paho.mqtt.client as mqtt
@@ -30,6 +30,7 @@ class MqttBus:
         self.topic_prefix = topic_prefix.rstrip("/")
         self._client: mqtt.Client | None = None
         self._on_request: MessageHandler | None = None
+        self._subscribe_topics: list[str] = []
 
     def _make_client(self) -> mqtt.Client:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -45,8 +46,12 @@ class MqttBus:
         client.loop_start()
         self._client = client
 
-    def listen_requests(self, handler: MessageHandler) -> str:
-        """Connect and subscribe to the request topic (re-subscribe on reconnect).
+    def listen_requests(
+        self,
+        handler: MessageHandler,
+        topics: Sequence[str] | None = None,
+    ) -> list[str]:
+        """Connect and subscribe to request topic(s) (re-subscribe on reconnect).
 
         Callbacks are registered *before* connect/loop_start so messages are not lost.
         """
@@ -54,7 +59,8 @@ class MqttBus:
             raise RuntimeError("MqttBus already connected; call disconnect() first")
 
         self._on_request = handler
-        topic = self.request_topic()
+        topic_list = list(topics) if topics else [self.request_topic()]
+        self._subscribe_topics = topic_list
         client = self._make_client()
 
         def on_connect(
@@ -72,12 +78,13 @@ class MqttBus:
                     reason_code,
                 )
                 return
-            client.subscribe(topic, qos=1)
+            for t in self._subscribe_topics:
+                client.subscribe(t, qos=1)
             logger.info(
                 "MQTT connected to %s:%s — subscribed to %s",
                 self.host,
                 self.port,
-                topic,
+                ", ".join(self._subscribe_topics),
             )
 
         def on_subscribe(
@@ -121,8 +128,8 @@ class MqttBus:
         client.connect(self.host, self.port, keepalive=60)
         client.loop_start()
         self._client = client
-        logger.info("Listening for requests on %s", topic)
-        return topic
+        logger.info("Listening for requests on %s", ", ".join(topic_list))
+        return topic_list
 
     def disconnect(self) -> None:
         if self._client:
@@ -130,30 +137,53 @@ class MqttBus:
             self._client.disconnect()
             self._client = None
             self._on_request = None
+            self._subscribe_topics = []
 
-    def publish_retained(self, topic: str, payload: str | dict[str, Any], *, qos: int = 1) -> None:
-        """Publish a retained message (MQTT discovery configs, reports, etc.)."""
+    def publish(
+        self,
+        topic: str,
+        payload: str | dict[str, Any],
+        *,
+        qos: int = 1,
+        retain: bool = False,
+    ) -> None:
         body = payload if isinstance(payload, str) else json.dumps(payload, default=str)
         if self._client is None:
             self.connect()
         assert self._client is not None
-        self._client.publish(topic, body, qos=qos, retain=True)
+        self._client.publish(topic, body, qos=qos, retain=retain)
 
-    def publish_report(self, period: str, payload: dict[str, Any]) -> str:
-        topic = f"{self.topic_prefix}/agents/consumption/report/{period}"
+    def publish_retained(self, topic: str, payload: str | dict[str, Any], *, qos: int = 1) -> None:
+        """Publish a retained message (MQTT discovery configs, reports, etc.)."""
+        self.publish(topic, payload, qos=qos, retain=True)
+
+    def publish_report(
+        self,
+        period: str,
+        payload: dict[str, Any],
+        *,
+        agent_id: str = "consumption",
+        report_topic: str | None = None,
+        summary_topic: str | None = None,
+    ) -> str:
+        topic = report_topic or f"{self.topic_prefix}/agents/{agent_id}/report/{period}"
         self.publish_retained(topic, payload)
-        summary_topic = f"{self.topic_prefix}/agents/consumption/summary/{period}"
+        sum_topic = summary_topic or f"{self.topic_prefix}/agents/{agent_id}/summary/{period}"
+        totals = payload.get("totals") or {}
+        metrics = payload.get("metrics") or {}
         summary = {
             "headline": payload.get("headline"),
             "severity": payload.get("severity"),
             "period": period,
+            "agent_id": agent_id,
             "generated_at": payload.get("generated_at"),
-            "energy_kwh": (payload.get("totals") or {}).get("energy_kwh"),
-            "cost_eur": (payload.get("totals") or {}).get("cost_eur"),
+            "energy_kwh": totals.get("energy_kwh"),
+            "cost_eur": totals.get("cost_eur"),
+            "metrics": metrics,
         }
-        self.publish_retained(summary_topic, summary)
+        self.publish_retained(sum_topic, summary)
         logger.info("Published report to %s", topic)
         return topic
 
-    def request_topic(self) -> str:
-        return f"{self.topic_prefix}/agents/consumption/request"
+    def request_topic(self, agent_id: str = "consumption") -> str:
+        return f"{self.topic_prefix}/agents/{agent_id}/request"

@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     comfort_base_temp: float = 18.0
 
     entities_config: Path = Field(default=Path("config/entities.yaml"))
+    agents_dir: Path = Field(default=Path("config/agents"))
 
     # Optional Obsidian / Markdown export (opt-in)
     markdown_dir: Path | None = None
@@ -65,29 +66,3 @@ class Settings(BaseSettings):
                 f"{self.infomaniak_product_id.strip()}/openai/v1"
             )
         return "https://api.openai.com/v1"
-
-    @property
-    def crewai_model(self) -> str:
-        """Model id for CrewAI/LiteLLM.
-
-        Infomaniak model names like ``google/gemma-4-31B-it`` must be prefixed
-        with ``openai/`` so LiteLLM uses the OpenAI-compatible base_url instead
-        of the native Google GenAI provider.
-        """
-        model = self.llm_model.strip()
-        if not model:
-            return model
-        known_prefixes = (
-            "openai/",
-            "azure/",
-            "ollama/",
-            "anthropic/",
-            "bedrock/",
-            "groq/",
-        )
-        if model.startswith(known_prefixes):
-            return model
-        # Custom OpenAI-compatible endpoint (Infomaniak, etc.)
-        if self.openai_base_url and "api.openai.com" not in self.openai_base_url:
-            return f"openai/{model}"
-        return model

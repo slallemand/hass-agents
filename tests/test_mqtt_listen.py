@@ -11,9 +11,9 @@ def test_listen_requests_subscribes_on_connect():
     fake_client = MagicMock()
 
     with patch.object(MqttBus, "_make_client", return_value=fake_client):
-        topic = bus.listen_requests(handler)
+        topics = bus.listen_requests(handler)
 
-    assert topic == "house/agents/consumption/request"
+    assert topics == ["house/agents/consumption/request"]
     fake_client.connect.assert_called_once_with("broker.example", 1883, keepalive=60)
     fake_client.loop_start.assert_called_once()
     assert callable(fake_client.on_connect)
@@ -39,6 +39,24 @@ def test_listen_requests_subscribes_on_connect():
         "house/agents/consumption/request",
         {"period": "weekly"},
     )
+
+
+def test_listen_requests_multi_topics():
+    bus = MqttBus(host="broker.example", topic_prefix="house")
+    fake_client = MagicMock()
+    topics = [
+        "house/agents/consumption/request",
+        "house/agents/water/request",
+    ]
+
+    with patch.object(MqttBus, "_make_client", return_value=fake_client):
+        result = bus.listen_requests(MagicMock(), topics=topics)
+
+    assert result == topics
+    reason_ok = MagicMock()
+    reason_ok.is_failure = False
+    fake_client.on_connect(fake_client, None, MagicMock(), reason_ok, None)
+    assert fake_client.subscribe.call_count == 2
 
 
 def test_listen_requests_skips_subscribe_on_connect_failure():

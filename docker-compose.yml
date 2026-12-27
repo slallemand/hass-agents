@@ -10,9 +10,11 @@ services:
       - .env
     environment:
       ENTITIES_CONFIG: /opt/app-root/src/config/entities.yaml
+      AGENTS_DIR: /opt/app-root/src/config/agents
     volumes:
       - ./config:/opt/app-root/src/config:ro,z
       - ./reports:/opt/app-root/src/reports,z
+      # Agents YAML plugables (monté via ./config/agents) — redémarrer serve après ajout
       # Export Markdown Obsidian (optionnel) — définir MARKDOWN_DIR dans .env
       # - /chemin/vers/vault:/reports/obsidian:z
     command: ["/opt/app-root/venv/bin/hass-agents", "serve"]

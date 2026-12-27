@@ -47,7 +47,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 
 RUN python3 -m venv /opt/app-root/venv \
  && /opt/app-root/venv/bin/pip install --upgrade pip \
- && /opt/app-root/venv/bin/pip install ".[llm]"
+ && /opt/app-root/venv/bin/pip install .
 
 # -----------------------------------------------------------------------------
 # Runtime (minimal Hardened Image — no package manager)
