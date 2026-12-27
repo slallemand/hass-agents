@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +39,17 @@ class Settings(BaseSettings):
     comfort_base_temp: float = 18.0
 
     entities_config: Path = Field(default=Path("config/entities.yaml"))
+
+    # Optional Obsidian / Markdown export (opt-in)
+    markdown_dir: Path | None = None
+    markdown_subdir: str = "Consommation"
+
+    @field_validator("markdown_dir", mode="before")
+    @classmethod
+    def _empty_markdown_dir(cls, value: Any) -> Any:
+        if value is None or value == "":
+            return None
+        return value
 
     @property
     def llm_enabled(self) -> bool:

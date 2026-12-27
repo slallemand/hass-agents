@@ -55,6 +55,16 @@ def run_analysis(
     write_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
     logger.info("Wrote %s", write_path)
 
+    if settings.markdown_dir:
+        from hass_agents.export.markdown import write_markdown_report
+
+        md_path = write_markdown_report(
+            report,
+            settings.markdown_dir,
+            settings.markdown_subdir,
+        )
+        logger.info("Wrote markdown %s", md_path)
+
     if publish_mqtt:
         bus = MqttBus(
             settings.mqtt_host,

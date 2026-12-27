@@ -13,7 +13,10 @@ services:
     volumes:
       - ./config:/opt/app-root/src/config:ro,z
       - ./reports:/opt/app-root/src/reports,z
+      # Export Markdown Obsidian (optionnel) — définir MARKDOWN_DIR dans .env
+      # - /chemin/vers/vault:/reports/obsidian:z
     command: ["/opt/app-root/venv/bin/hass-agents", "serve"]
     restart: unless-stopped
     # Accès au broker MQTT déjà utilisé par Home Assistant (voir MQTT_* dans .env)
     # network_mode: host   # décommenter si le broker n’est joignable que depuis le host
+    # MARKDOWN_DIR=/reports/obsidian

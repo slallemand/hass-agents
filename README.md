@@ -120,6 +120,19 @@ image: ghcr.io/<owner>/hass-agents:latest
 
 Si le pull de la base Red Hat échoue en CI, ajouter les secrets repo `RH_REGISTRY_USERNAME` et `RH_REGISTRY_PASSWORD`.
 
+### Export Markdown Obsidian (optionnel)
+
+Désactivé par défaut. Pour écrire chaque rapport en `.md` dans un vault :
+
+```env
+MARKDOWN_DIR=/chemin/vers/vault
+MARKDOWN_SUBDIR=Consommation
+```
+
+Fichiers produits : `Consommation/YYYY-MM-DD-{daily|weekly|monthly}.md` (frontmatter YAML + totaux / comparaison / narrative).
+
+En Docker, monter le vault et pointer `MARKDOWN_DIR` (exemple commenté dans `docker-compose.yml`).
+
 ## Package Home Assistant (optionnel)
 
 Les **sensors** ne nécessitent plus ce package — ils viennent de la MQTT discovery.
